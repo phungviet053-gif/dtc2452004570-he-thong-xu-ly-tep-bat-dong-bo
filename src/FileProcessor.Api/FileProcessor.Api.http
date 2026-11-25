@@ -1,0 +1,6 @@
+@FileProcessor.Api_HostAddress = http://localhost:5274
+
+GET {{FileProcessor.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
