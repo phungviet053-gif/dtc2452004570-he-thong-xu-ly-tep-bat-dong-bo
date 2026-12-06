@@ -1,6 +1,40 @@
 @FileProcessor.Api_HostAddress = http://localhost:5274
+@fileId = 00000000-0000-0000-0000-000000000001
+@jobId = 00000000-0000-0000-0000-000000000002
 
-GET {{FileProcessor.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+### Upload a file
+POST {{FileProcessor.Api_HostAddress}}/files
+Content-Type: multipart/form-data; boundary=FileUploadBoundary
+
+--FileUploadBoundary
+Content-Disposition: form-data; name="file"; filename="sample.txt"
+Content-Type: text/plain
+
+Sample file contents
+--FileUploadBoundary--
 
 ###
+
+### Create a processing job
+POST {{FileProcessor.Api_HostAddress}}/jobs
+Content-Type: application/json
+
+{
+  "fileId": "{{fileId}}",
+  "operation": "zip"
+}
+
+### Get a job
+GET {{FileProcessor.Api_HostAddress}}/jobs/{{jobId}}
+Accept: application/json
+
+### List all jobs
+GET {{FileProcessor.Api_HostAddress}}/jobs
+Accept: application/json
+
+### List pending jobs
+GET {{FileProcessor.Api_HostAddress}}/jobs?status=Pending
+Accept: application/json
+
+### Download the latest file result
+GET {{FileProcessor.Api_HostAddress}}/files/{{fileId}}/result
