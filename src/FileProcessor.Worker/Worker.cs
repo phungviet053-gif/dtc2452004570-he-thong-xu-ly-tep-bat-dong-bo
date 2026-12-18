@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Text.Json;
 using FileProcessor.Shared;
 using Microsoft.EntityFrameworkCore;
@@ -17,8 +16,6 @@ public class Worker(
     private readonly string userName = configuration["RabbitMQ:UserName"] ?? "guest";
     private readonly string password = configuration["RabbitMQ:Password"] ?? "guest";
     private readonly string queueName = configuration["RabbitMQ:QueueName"] ?? "file-jobs";
-    private readonly string outputPath = Path.GetFullPath(configuration["Storage:OutputPath"] ?? "storage/outputs");
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var factory = new ConnectionFactory
@@ -123,6 +120,7 @@ public class Worker(
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var fileProcessingService = scope.ServiceProvider.GetRequiredService<FileProcessingService>();
         var job = await db.Jobs.FirstOrDefaultAsync(candidate => candidate.Id == message.JobId, cancellationToken);
 
         if (job is null)
@@ -131,7 +129,7 @@ public class Worker(
             return;
         }
 
-        if (job.Status is JobStatus.Completed or JobStatus.Failed)
+        if (job.Status == JobStatus.Completed)
         {
             logger.LogInformation("Acknowledging already-finished job {JobId} ({Status})", job.Id, job.Status);
             return;
@@ -146,11 +144,6 @@ public class Worker(
 
         try
         {
-            if (!string.Equals(job.Operation, "zip", StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException($"Unsupported operation '{job.Operation}'.");
-            }
-
             var file = await db.Files.FirstOrDefaultAsync(
                 candidate => candidate.Id == job.FileId,
                 cancellationToken);
@@ -159,41 +152,15 @@ public class Worker(
                 throw new FileNotFoundException($"File record {job.FileId} was not found.");
             }
 
-            if (!File.Exists(file.StoragePath))
-            {
-                throw new FileNotFoundException($"Source file was not found at '{file.StoragePath}'.");
-            }
-
-            Directory.CreateDirectory(outputPath);
-            var resultPath = Path.Combine(outputPath, $"{job.Id:N}.zip");
-            var temporaryPath = $"{resultPath}.{Guid.NewGuid():N}.tmp";
-
-            try
-            {
-                using (var archive = ZipFile.Open(temporaryPath, ZipArchiveMode.Create))
-                {
-                    archive.CreateEntryFromFile(file.StoragePath, Path.GetFileName(file.OriginalName));
-                }
-
-                File.Move(temporaryPath, resultPath, overwrite: true);
-            }
-            catch
-            {
-                if (File.Exists(temporaryPath))
-                {
-                    File.Delete(temporaryPath);
-                }
-
-                throw;
-            }
+            var result = await fileProcessingService.ProcessAsync(job, file, cancellationToken);
 
             job.Status = JobStatus.Completed;
-            job.ResultPath = resultPath;
+            job.ResultPath = result.ResultPath;
             job.ErrorMessage = null;
             job.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync(cancellationToken);
 
-            logger.LogInformation("Completed job {JobId}; archive created at {ResultPath}", job.Id, resultPath);
+            logger.LogInformation("Completed job {JobId}; result created at {ResultPath}", job.Id, result.ResultPath);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

@@ -26,6 +26,7 @@ if (!string.IsNullOrWhiteSpace(sqliteConnection.DataSource)
 }
 
 builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlite(connectionString));
+builder.Services.AddScoped<FileProcessingService>();
 builder.Services.AddHostedService<Worker>();
 
 var host = builder.Build();
